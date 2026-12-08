@@ -1,20 +1,30 @@
 # MediSlot — Clinic Appointment Booking System
 
-Full-stack MERN clinic appointment booking platform built for **ITUE301 (SET B)** at CSPIT, CHARUSAT.
+Full-stack MERN clinic appointment booking platform built for **ITUE301 (SET B)** at CSPIT, CHARUSAT, enforcing distinct **Patient**, **Doctor**, and **Admin** roles across both the React frontend and Express/MongoDB backend.
 
-## Architecture & Setup
+## Folder Structure
 
-- **Backend (`backend/`)**: Express REST API at `/api/v1/` with MongoDB/Mongoose (`User`, `Doctor`, `Appointment` collections), JWT authentication, bcryptjs password hashing, `node-cache` (60s TTL), and an asynchronous Node.js `EventEmitter` reminder pipeline.
-- **Frontend (`frontend/`)**: React + Vite SPA with `React Router`, `AuthContext`, protected routes, lazy-loaded `DoctorPanel`, and a presentational `AppointmentCard`.
+- `backend/` — Express API (`/api/v1/`), Mongoose models (`User`, `Doctor`, `Appointment`), controllers, routes, middleware, `node-cache`, `EventEmitter` + reminder listener, and `seed.js`.
+- `frontend/` — Vite + React SPA with `AuthContext`, `NavBar`, `ProtectedRoute`, reusable `AppointmentCard`, `LoginPage`, `BookAppointmentPage`, `MyAppointmentsPage`, lazy-loaded `DoctorPanel`, and `AdminPanel`.
 
-### Running Locally
+## Environment Variables
+
+Copy the example files (never commit real secrets):
+- `backend/.env.example` → `backend/.env`:
+  - `PORT` — API server port (default `5000`)
+  - `MONGO_URI` — MongoDB connection string (e.g. `mongodb://127.0.0.1:27017/medislot`)
+  - `JWT_SECRET` — Secret key used to sign 1-hour JWT tokens
+- `frontend/.env.example` → `frontend/.env`:
+  - `VITE_API_URL` — Backend API base URL (e.g. `http://localhost:5000/api/v1`)
+
+## Setup & Run Locally
 
 1. **Backend**
    ```bash
    cd backend
    npm install
-   npm run seed   # Seeds 4 doctors (1 unavailable), demo patient & doctor accounts
-   npm start      # Starts Express API on http://localhost:5000
+   npm run seed   # Seeds 4 doctors (1 unavailable), 3 role accounts, and 2 sample appointments
+   npm run dev    # Starts Express API on http://localhost:5000 (or npm start)
    ```
 2. **Frontend**
    ```bash
@@ -23,51 +33,75 @@ Full-stack MERN clinic appointment booking platform built for **ITUE301 (SET B)*
    npm run dev    # Starts Vite dev server on http://localhost:5173
    ```
 
-Demo credentials (seeded by `backend/seed.js`):
+Seeded credentials (`backend/seed.js`):
 - **Patient:** `patient@medislot.in` / `patient123`
-- **Doctor:** `doctor@medislot.in` / `doctor123`
+- **Doctor (Dr. Ananya Mehta — Cardiology):** `ananya@medislot.in` / `doctor123`
+- **Doctor (Dr. Rohan Kulkarni — Dermatology):** `rohan@medislot.in` / `doctor123`
+- **Doctor (Dr. Vikram Patel — Orthopedics, initially unavailable):** `vikram@medislot.in` / `doctor123`
+- **Doctor (Dr. Priya Nair — Pediatrics):** `priya@medislot.in` / `doctor123`
 - **Admin:** `admin@medislot.in` / `admin123`
 
 ---
 
-## Task 2: Lazy Loading Bundle Size Comparison
+## API Endpoint & Role Summary (`/api/v1`)
 
-Measured with `npm run build` (`vite build`) before and after switching `DoctorPanel` to `React.lazy(() => import('./pages/DoctorPanel'))` + `<Suspense>`:
+| Method | Endpoint | Allowed Role | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/auth/register` | Public | Register a patient (`bcrypt` hash, `role` forced to `patient`) |
+| `POST` | `/auth/login` | Public | Verify credentials and issue 1h JWT (`id`, `role`) |
+| `GET` | `/doctors` | Public | List doctors with fees (`node-cache` 60s TTL, `X-Cache: MISS/HIT`) |
+| `GET` | `/doctors/me` | `doctor` | Fetch authenticated doctor's own profile |
+| `PATCH` | `/doctors/me/availability` | `doctor` | Toggle own `isAvailable` and invalidate `doctors:all` cache |
+| `POST` | `/doctors` | `admin` | Create a new doctor and invalidate `doctors:all` cache |
+| `PATCH` | `/doctors/:id` | `admin` | Edit doctor details/fee/availability and invalidate cache |
+| `GET` | `/users` | `admin` | List all clinic users (password hashes excluded) |
+| `GET` | `/appointments` | `admin` | View all clinic appointments across doctors |
+| `POST` | `/appointments` | `patient` | Book slot (server fee + 20% video discount, atomic slot-clash check, emits event) |
+| `GET` | `/appointments/my` | `patient` | List authenticated patient's appointments (newest first, populated doctor) |
+| `GET` | `/appointments/doctor` | `doctor` | List only appointments assigned to the authenticated doctor |
+| `PATCH` | `/appointments/:id/cancel` | Owner (`patient`) | Cancel own `booked` appointment (`403` for non-owners, `400` otherwise) |
+| `PATCH` | `/appointments/:id/status` | `doctor` | Advance assigned appointment forward-only (`booked` → `checked-in` → `in-consultation` → `completed`) |
+
+### Richardson Maturity Model Assessment
+
+This API reaches **Level 2** of the Richardson Maturity Model.
+It exposes resource-oriented URIs (`/api/v1/doctors`, `/api/v1/appointments`, `/api/v1/appointments/:id/cancel`) paired with semantic HTTP methods (`GET`, `POST`, `PATCH`) and status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`), without implementing Level 3 HATEOAS hypermedia controls.
+
+---
+
+## Task 2: Lazy Loading Bundle Evidence (`DoctorPanel`)
+
+Measured with `npm run build` (`vite build`) before and after loading `DoctorPanel` via `React.lazy(() => import('./pages/DoctorPanel'))` + `<Suspense>`:
 
 | Build Configuration | Main JS Bundle (`index-*.js`) | Lazy Chunk (`DoctorPanel-*.js`) |
 | --- | --- | --- |
-| Before lazy loading (static import) | `185.25 kB` (`gzip: 58.97 kB`) | None (bundled in main chunk) |
-| After lazy loading (`React.lazy` + `Suspense`) | `182.53 kB` (`gzip: 58.74 kB`) | `4.23 kB` (`gzip: 1.50 kB`) |
+| Before lazy loading (static import) | `194.61 kB` (`gzip: 60.48 kB`) | None (bundled in main chunk) |
+| After lazy loading (`React.lazy` + `Suspense`) | `191.66 kB` (`gzip: 60.36 kB`) | `4.78 kB` (`gzip: 1.61 kB`) |
 
 Production build output with lazy loading:
 ```text
-dist/index.html                        0.76 kB │ gzip:  0.43 kB
-dist/assets/index-BUeUjFGw.css        13.41 kB │ gzip:  3.34 kB
-dist/assets/DoctorPanel-C4j5fmzo.js    4.23 kB │ gzip:  1.50 kB
-dist/assets/index-DPPojAD1.js        182.53 kB │ gzip: 58.74 kB
+dist/index.html                        0.76 kB │ gzip:  0.44 kB
+dist/assets/index-DQUNVLNF.css        14.16 kB │ gzip:  3.48 kB
+dist/assets/DoctorPanel-BTaP1iui.js    4.78 kB │ gzip:  1.61 kB
+dist/assets/index-BF9rPuA1.js        191.66 kB │ gzip: 60.36 kB
 ```
 
----
-
-## Task 3: Richardson Maturity Model Level
-
-This API reaches **Level 2** of the Richardson Maturity Model.
-It exposes distinct resource-oriented URIs (`/api/v1/doctors`, `/api/v1/appointments`, `/api/v1/appointments/:id/cancel`) paired with appropriate HTTP methods (`GET`, `POST`, `PATCH`) and semantic status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`), without implementing Level 3 HATEOAS hypermedia links.
+> **Note on browser screenshots:** Live Chrome DevTools was not connected in this environment, so the terminal build screenshot and DevTools Network tab screenshot (Slow 3G showing `DoctorPanel-*.js` downloading only when `/doctor` is opened) remain to be captured locally using `npm run preview` / Chrome DevTools.
 
 ---
 
-## Task 4: Database Error Mapping Example
+## Task 4: Mapped Database Error Example
 
-Mongoose errors are intercepted in `backend/middleware/errorHandler.js` and converted into structured JSON (`{ success: false, message }`) without stack traces:
+Mongoose errors are mapped in `backend/middleware/errorHandler.js` into structured JSON without stack traces:
 
-- **Duplicate Key (`11000` → `409 Conflict`):** Registering an already-existing email (`aarav@medislot.in`):
+- **Duplicate Key (`11000` → `409 Conflict`):**
   ```json
   {
     "success": false,
     "message": "Duplicate value for email"
   }
   ```
-- **ValidationError (`400 Bad Request`):** Registering with an invalid email and 3-digit phone number:
+- **ValidationError (`400 Bad Request`):**
   ```json
   {
     "success": false,
@@ -78,7 +112,7 @@ Mongoose errors are intercepted in `backend/middleware/errorHandler.js` and conv
     ]
   }
   ```
-- **CastError (`400 Bad Request`):** Calling `PATCH /api/v1/appointments/bad-object-id/cancel`:
+- **CastError (`400 Bad Request`):**
   ```json
   {
     "success": false,
@@ -90,22 +124,25 @@ Mongoose errors are intercepted in `backend/middleware/errorHandler.js` and conv
 
 ## Task 5: Caching, Event-Driven Processing & Scaling Analysis
 
-### (b) `GET /api/v1/doctors` Cache Response-Time Evidence
+### `GET /api/v1/doctors` Cache Response-Time Evidence
 
-| Request | `X-Cache` Header | Server Handler Time (`requestLogger`) | Client Round-Trip Time |
-| --- | --- | --- | --- |
-| Request 1 | `MISS` | `2.21 ms` | `21.90 ms` |
-| Request 2 | `MISS` | `2.27 ms` | `20.33 ms` |
-| Request 3 | `MISS` | `1.63 ms` | `20.46 ms` |
-| **MISS Average** | — | **`2.04 ms`** | **`20.90 ms`** |
-| Request 4 | `HIT` | `0.52 ms` | `17.94 ms` |
-| Request 5 | `HIT` | `0.33 ms` | `16.73 ms` |
-| Request 6 | `HIT` | `0.54 ms` | `18.22 ms` |
-| **HIT Average** | — | **`0.46 ms`** | **`17.63 ms`** |
+Measured across 3 `MISS` requests (cache invalidated via `PATCH /api/v1/doctors/:id` before each) and 3 `HIT` requests:
 
-Cache hits eliminate the MongoDB query and document serialization overhead, reducing server-side processing time by roughly **77%** (`2.04 ms` down to `0.46 ms`, and even greater savings under remote DB or morning-rush load).
+| Request | `X-Cache` Header | Measured Client RTT |
+| --- | --- | --- |
+| Request 1 | `MISS` | `18.12 ms` |
+| Request 2 | `MISS` | `21.78 ms` |
+| Request 3 | `MISS` | `21.21 ms` |
+| **MISS Average** | — | **`20.37 ms`** |
+| Request 4 | `HIT` | `16.59 ms` |
+| Request 5 | `HIT` | `17.65 ms` |
+| Request 6 | `HIT` | `17.07 ms` |
+| **HIT Average** | — | **`17.10 ms`** |
 
-### (c) Non-Blocking Event-Driven SMS Reminder Evidence
+*(Earlier server-side `requestLogger` handler timings measured `2.04 ms` average on `MISS` vs `0.46 ms` average on `HIT`.)*
+Serving cached results from in-memory `node-cache` skips the MongoDB query and deserialization step, delivering consistently lower response latency during repeated doctor-list reads.
+
+### Non-Blocking Event-Driven Reminder Log Evidence
 
 Observed backend console output when booking an appointment (`POST /api/v1/appointments`):
 ```text
@@ -113,11 +150,8 @@ Observed backend console output when booking an appointment (`POST /api/v1/appoi
 [POST] [/api/v1/appointments] [201] [19.34 ms]
 [REMINDER] done 2026-12-08T08:18:04.623Z - SMS sent for MS882604197 (Dr. Rohan Kulkarni, 2026-12-08 10:30)
 ```
-The `[POST] [/api/v1/appointments] [201] [19.34 ms]` log line completes immediately while the 2-second reminder listener finishes asynchronously afterward (`2.01 s` later).
+The HTTP `201` response completes in `19.34 ms` before `[REMINDER] done` logs 2 seconds later.
 
-### (d) Multi-Instance Scaling Analysis
+### Multi-Instance Scaling Analysis
 
-Running 3 instances behind a load balancer breaks in-memory state because each instance stays stateful in its own process memory:
-1. **`node-cache`:** Each instance caches its own copy of `doctors:all`; when a doctor toggles availability on Instance A, Instances B and C keep serving stale `HIT` responses until their 60s TTL expires — replace with a shared **Redis** cache.
-2. **In-process `EventEmitter`:** Events emitted on Instance A are invisible to listeners or workers on other instances, and pending 2-second reminders are lost if that instance restarts — replace with a durable external message queue/broker (**BullMQ + Redis** or **RabbitMQ**).
-3. **Slot-clash check:** Concurrent `findOne` + `create` requests on different instances pass the check simultaneously and double-book the same slot — add a **partial unique MongoDB index** on `{ doctorId: 1, date: 1, timeSlot: 1 }` with `partialFilterExpression: { status: { $ne: 'cancelled' } }` (or a distributed Redis lock) so the database enforces uniqueness atomically, keeping the API nodes truly stateless.
+Across 3 backend instances behind a load balancer, in-process `node-cache` creates stale reads (invalidating `doctors:all` on Instance A leaves Instances B and C serving outdated availability) and the in-process `EventEmitter` isolates background jobs to one process memory space (losing pending reminders on restart). To keep API servers stateless, replace `node-cache` with a shared **Redis** cache and replace the local `EventEmitter` with an external durable queue such as **BullMQ (Redis)** or **RabbitMQ**. Concurrent slot-booking races across instances are prevented atomically at the database layer using MongoDB's partial unique compound index on `{ doctorId: 1, date: 1, timeSlot: 1 }` (`partialFilterExpression: { status: { $in: ['booked', 'checked-in', 'in-consultation', 'completed'] } }`), verified under parallel `POST /api/v1/appointments` requests returning `201` for the winner and `409` for the concurrent clash.
