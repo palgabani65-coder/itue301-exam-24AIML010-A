@@ -33,6 +33,18 @@ Copy the example files (never commit real secrets):
    npm run dev    # Starts Vite dev server on http://localhost:5173
    ```
 
+### Run with Docker Compose
+
+Ensure Docker Desktop is running, verify `.env` (copied from `.env.example` with `MONGO_URI=mongodb://mongodb:27017/medislot`), then run from the project root:
+```bash
+docker compose up --build
+```
+In a second terminal (once containers are up), seed the containerized MongoDB once:
+```bash
+docker compose exec backend npm run seed
+```
+Open `http://localhost:5173/` (frontend) and `http://localhost:5000/api/v1` (backend). Stop with `Ctrl+C` or `docker compose down`.
+
 Seeded credentials (`backend/seed.js`):
 - **Patient:** `patient@medislot.in` / `patient123`
 - **Doctor (Dr. Ananya Mehta — Cardiology):** `ananya@medislot.in` / `doctor123`
